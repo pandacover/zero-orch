@@ -1028,6 +1028,7 @@ function originOf(t) {
   const o = t.origin
   if (o?.kind === "thread" || (!o && t.parentId)) return { glyph: I.link, name: t.parentId ? threadMeta(t.parentId)?.title ?? o?.device ?? "another thread" : o.device, sub: "its agent", href: t.parentId ? `#/t/${t.parentId}` : null }
   if (o?.kind === "remote") return { glyph: /iPhone|Android|iPad/.test(o.device) ? I.phone : I.desktop, name: o.device, sub: "remote access" }
+  if (o?.kind === "agent") return { glyph: I.link, name: o.device, sub: "an agent, over MCP" }
   if (o?.kind === "local") return { glyph: I.desktop, name: o.device, sub: remote ? "" : "this computer" }
   return { glyph: I.desktop, name: "Not recorded", sub: "", none: true }
 }
@@ -4264,6 +4265,7 @@ const SETTINGS_SECTIONS = [
   ["memory", "Memory", '<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5"/><path d="M8 5v3l2 1.5"/><path d="M11 1.8 13.8 2l.2 2.8"/>'],
   ["genome", "Genome", '<path d="M5 1.5c0 4 6 5 6 9.5M11 1.5c0 4-6 5-6 9.5M5 14.5v-3.5M11 14.5v-3.5M6 4h4M6.3 11h3.4"/>'],
   ["remote", "Remote access", '<rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7.2 12.2h1.6"/>'],
+  ["agents", "Agents (MCP)", '<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11.5v2.5"/>'],
   ["storage", "Storage", '<ellipse cx="8" cy="4" rx="5.5" ry="2"/><path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/>']
 ]
 let settingsTab = load("settingsTab", "general")
@@ -4544,6 +4546,47 @@ function paintSettings() {
         group(null, "Use zero from your phone or another computer on your tailnet: start threads and carry on old ones, as here. It works while this app is open.",
           row("Serve zero to your other devices", "On this machine only (127.0.0.1); Tailscale Serve carries it to your devices over HTTPS.", remote ? remoteSwitch() : sw(() => s.remote.enabled, (v) => (s.remote.enabled = v), "Remote access")),
           row("Port", "The local port Tailscale forwards to.", port)),
+        live
+      ]
+    },
+    agents: () => {
+      const port = el("input", { class: "port-input", type: "number", min: 1024, max: 65535, step: 1, value: s.mcp.port, "aria-label": "MCP port" })
+      port.addEventListener("change", () => {
+        const n = Number(port.value)
+        if (!Number.isInteger(n) || n < 1024 || n > 65535) { port.value = s.mcp.port; return toast("A port is a whole number from 1024 to 65535.", true) }
+        s.mcp.port = n
+        commit()
+      })
+      const cmdRow = (label, help, text) => Object.assign(row(label, help,
+        el("span", { class: "row-end" }, el("code", { class: "cmd", text }), copyBtn("Copy", text))), { className: "row row-stack" })
+      // What's listening, the token and the commands come from the backend (src/app/Mcp.ts).
+      const live = el("div", { class: "set-live" }, el("p", { class: "hint", text: "Looking…" }))
+      const paintLive = (r) => {
+        const quote = (p) => (/\s/.test(p) ? `"${p}"` : p)
+        const bridge = [r.bridge.command, ...r.bridge.args.map(quote)].join(" ")
+        const config = JSON.stringify({ mcpServers: { "zero-app": { command: r.bridge.command, args: r.bridge.args } } }, null, 2)
+        live.replaceChildren(
+          group(null, null,
+            row("Status", r.listening ? `Listening at ${r.url}` : r.enabled ? (r.error ?? "Starting…") : "Off. Agents can't reach zero.",
+              el("span", { class: "row-end" }, pill(r.listening, "Listening", r.enabled ? "Not listening" : "Off"),
+                el("button", { class: "btn btn-quiet btn-xs", type: "button", text: "Look again", onclick: () => paintSettings() })))),
+          group("Connect an agent", "The bridge runs with Node 24 and finds zero by itself. Name the server something other than zero: zero's own threads have tools by that name.",
+            cmdRow("Claude Code", "Every Claude Code session on this machine gets zero's tools.", `claude mcp add --scope user zero-app -- ${bridge}`),
+            Object.assign(row("Other agents (stdio)", "For an agent that takes an mcpServers config: Claude Desktop, Cursor, Codex and others.",
+              el("span", { class: "row-end" }, el("pre", { class: "cmd serve-said", text: config }), copyBtn("Copy", config))), { className: "row row-stack" }),
+            cmdRow("Over HTTP", "Or connect to the endpoint itself, with the token as a bearer header.", `claude mcp add --scope user --transport http zero-app ${r.url} --header "Authorization: Bearer ${r.token}"`)),
+          group("Token", "The bridge reads it from zero's folder. An agent over HTTP needs it given; a new one disconnects those.",
+            row("Sign out every HTTP agent", "Makes a new token.",
+              el("button", { class: "btn btn-quiet btn-xs", type: "button", text: "New token", onclick: async () => {
+                if (!(await dialog({ title: "Make a new token?", text: "Agents that connect over HTTP with the old token are refused until they're given the new one. The bridge picks it up by itself.", ok: "New token" }))) return
+                try { paintLive(await api("POST", "mcp/token", {})); toast("New MCP token.") } catch (e) { fail(e) }
+              } }))))
+      }
+      api("GET", "mcp").then(paintLive, (e) => live.replaceChildren(el("p", { class: "hint", text: e.message })))
+      return [
+        group(null, "Let other agents on this machine use zero as you do, through MCP: list projects and threads, start threads and message them, wait for their replies, answer their approvals, and use the Git panel. What they do shows here as it happens.",
+          row("Serve zero to agents over MCP", "On this machine only (127.0.0.1), with a token. It works while this app is open.", sw(() => s.mcp.enabled, (v) => (s.mcp.enabled = v), "MCP server")),
+          row("Port", "Where the bridge and HTTP agents reach zero.", port)),
         live
       ]
     },
