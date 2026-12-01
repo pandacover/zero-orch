@@ -74,6 +74,11 @@ export const Settings = Schema.Struct({
   remote: Schema.Struct({
     enabled: Schema.Boolean,
     port: Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65535 }))
+  }),
+  /** zero as an MCP server for other agents, on 127.0.0.1 with a token (src/app/Mcp.ts). */
+  mcp: Schema.Struct({
+    enabled: Schema.Boolean,
+    port: Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65535 }))
   })
 })
 export type Settings = typeof Settings.Type
@@ -88,7 +93,8 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { recall: true, store: true },
   useGenome: true,
   titles: { auto: true, model: "claude-haiku-5-5" },
-  remote: { enabled: false, port: 8137 }
+  remote: { enabled: false, port: 8137 },
+  mcp: { enabled: true, port: 8138 }
 }
 
 export interface Project {
@@ -263,10 +269,11 @@ export interface Thread extends ThreadMeta {
 /**
  * Where a thread was started: in zero's own window on this machine (`local`, its host name), on a
  * device paired over remote access (`remote`, the device as its browser names it: "Safari on
- * iPhone"), or by another thread's agent (`thread`).
+ * iPhone"), by another thread's agent (`thread`), or by an agent outside zero through its MCP server
+ * (`agent`, the client as it names itself: "claude-code").
  */
 export interface Origin {
-  readonly kind: "local" | "remote" | "thread"
+  readonly kind: "local" | "remote" | "thread" | "agent"
   readonly device: string
 }
 

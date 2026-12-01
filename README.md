@@ -162,6 +162,19 @@ A desktop chat app, instead of the CLI:
   linking to the other thread, with its reply once it's in. A started thread sits indented under its
   starter in the sidebar. Its header links back ("From …"), its messages say which thread's agent
   sent them, and a starter's header lists the threads it started.
+- **zero for other agents (MCP):** any agent on this machine can use zero as you do through its MCP
+  server (`src/app/Mcp.ts`): list and add projects, start threads (in a worktree if it likes),
+  message them, wait for their replies, read them, stop them, answer their approvals, switch branches,
+  use the Git panel's actions (commit, push, open and merge pull requests), change settings and run
+  Evolution. Each tool goes through the same backend the page calls, and what the agent does shows in
+  the window as it happens; a thread it starts says which agent started it. The server is MCP's
+  Streamable HTTP at `http://127.0.0.1:8138/mcp` (on by default; **Settings → Agents (MCP)** turns it
+  off or moves the port), with a bearer token kept in `~/.zero/mcp.json`; requests from browser pages
+  or for other hosts are refused. `src/mcp.ts` is a stdio bridge for agents that start servers as a
+  command: `claude mcp add --scope user zero-app -- node <zero>/src/mcp.ts`. It reads the port and
+  token itself, and lists the tools even while zero is closed. Name it something other than `zero`:
+  zero's own threads have tools by that name. A thread that loads it gets no shortcut: its calls
+  are gated like any other tool's, so it can't approve its own requests without you.
 - **Pinned threads** stay at the top of their project (the pin on a row's hover).
 - **Quote** on a reply puts it (or the part you selected) in the composer as a
   `>` block, to answer it point by point.

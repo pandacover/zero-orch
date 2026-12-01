@@ -194,13 +194,18 @@ export const earlyDetail = (tool: string, json: string): string => {
 export const THREAD_TOOL_PREFIX = "mcp__zero__"
 /** Reading about threads this one started, or waiting on them, changes nothing. */
 const THREAD_READS = new Set(["wait_for_thread", "list_threads"].map((t) => `${THREAD_TOOL_PREFIX}${t}`))
+/**
+ * zero's thread tools, by name: only these. Another MCP server a session loads under the name "zero" (zero's
+ * own MCP server for outside agents, src/app/Mcp.ts, can answer approvals) is gated like any other tool.
+ */
+const THREAD_TOOLS = new Set(["start_thread", "message_thread", "wait_for_thread", "list_threads"].map((t) => `${THREAD_TOOL_PREFIX}${t}`))
 
 /** Whether a call runs without asking, is refused, or waits for the person. */
 export const gate = (access: Access, cwd: string, tool: string, input: Record<string, unknown>): "allow" | "deny" | "ask" => {
   if (READS.has(tool) || THREAD_READS.has(tool)) return "allow"
   // A thread started from this one may do no more than this one may (Threads caps its access), so starting
   // or messaging it needs asking only where everything does: under Ask first.
-  if (tool.startsWith(THREAD_TOOL_PREFIX)) return access === "ask" ? "ask" : "allow"
+  if (THREAD_TOOLS.has(tool)) return access === "ask" ? "ask" : "allow"
   // Reading singularity's memory is a read: an agent shouldn't have to ask to recall.
   if (tool === "Bash" && isMemoryRead(input["command"])) return "allow"
   if (access === "read-only") return "deny"
